@@ -15,7 +15,13 @@
 #define USART2_SR  (*(volatile uint32_t*)0x40004400U)
 #define USART2_DR  (*(volatile uint32_t*)0x40004404U)
 
+typedef struct {
+	uint32_t t ;
+	int16_t ax, ay , az;
+} sample_t;
+
 QueueHandle_t q_data;
+
 
 void uart_send_char(char c) {
 	while ((USART2_SR & (1U << 7)) == 0) {
@@ -73,8 +79,13 @@ void task_producer(void *arg) {
 
 	(void) arg;
 	uint32_t counter = 0;
+	sample_t s;
 	for (;;) {
-		xQueueSend(q_data, &counter, 0);
+		s.t = counter;
+		s.ax = (int16_t)counter;
+		s.ay = (int16_t)-counter;
+		s.az = 1000;
+		xQueueSend(q_data, &s, 0);
 		counter++;
 		vTaskDelay(pdMS_TO_TICKS(200));
 	}
@@ -82,11 +93,17 @@ void task_producer(void *arg) {
 
 void task_consumer(void *arg) {
 	(void) arg;
-	uint32_t value = 0;
+	sample_t r;
 	for (;;) {
-		xQueueReceive(q_data, &value, portMAX_DELAY);
-		uart_send_string("got= ");
-		uart_send_int((int32_t) value);
+		xQueueReceive(q_data, &r, portMAX_DELAY);
+		uart_send_string("t=");
+		uart_send_int((int32_t) r.t);
+		uart_send_string(" ax=");
+		uart_send_int(r.ax);
+		uart_send_string(" ay=");
+		uart_send_int(r.ay);
+		uart_send_string(" az=");
+		uart_send_int(r.az);
 		uart_send_string("\r\n");
 	}
 }
@@ -109,7 +126,7 @@ int main(void) {
 	USART2_CR1 |= (1U << 3);      // TE: передатчик
 	USART2_CR1 |= (1U << 13);     // UE: включить USART2
 
-	q_data = xQueueCreate(5, sizeof(uint32_t));
+	q_data = xQueueCreate(5, sizeof(sample_t));
 
 	xTaskCreate(task_led, "led", configMINIMAL_STACK_SIZE * 2, NULL, 1, NULL);
 	xTaskCreate(task_producer, "producer", configMINIMAL_STACK_SIZE * 2, NULL,
