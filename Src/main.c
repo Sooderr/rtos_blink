@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include "FreeRTOS.h"
 #include "task.h"
+#include "queue.h"
 
 #define RCC_AHB1ENR (*(volatile uint32_t*)0x40023830U)
 #define RCC_APB1ENR (*(volatile uint32_t*)0x40023840U)
@@ -13,6 +14,8 @@
 #define USART2_CR1 (*(volatile uint32_t*)0x4000440CU)
 #define USART2_SR  (*(volatile uint32_t*)0x40004400U)
 #define USART2_DR  (*(volatile uint32_t*)0x40004404U)
+
+QueueHandle_t q_data;
 
 void uart_send_char(char c) {
 	while ((USART2_SR & (1U << 7)) == 0) {
@@ -31,6 +34,33 @@ void uart_send_string(const char *s) {
 
 }
 
+void uart_send_int(int32_t n) {
+	if (n < 0) {
+		uart_send_char('-');
+		n = -n;
+	}
+
+	if (n == 0) {
+		uart_send_char('0');
+		return;
+	}
+
+	char buf[10];
+	uint32_t i = 0;
+
+	while (n > 0) {
+		buf[i] = '0' + (n % 10);   // последняя цифра → символ
+		n = n / 10;                // отрезать последнюю цифру
+		i++;
+	}
+
+	while (i > 0) {
+		i--;                       // сначала шаг назад
+		uart_send_char(buf[i]);    // потом отправить
+	}
+
+}
+
 void task_led(void *arg) {
 	(void) arg;
 	for (;;) {
@@ -39,12 +69,25 @@ void task_led(void *arg) {
 	}
 }
 
-void task_hello(void *arg) {
+void task_producer(void *arg) {
+
 	(void) arg;
+	uint32_t counter = 0;
 	for (;;) {
-		uart_send_string("alive\r\n");
-		for (volatile uint32_t d = 0; d < 2000000U; d++) {}for (volatile uint32_t d = 0; d < 2000000U; d++) {}
-		//vTaskDelay(pdMS_TO_TICKS(1000));
+		xQueueSend(q_data, &counter, 0);
+		counter++;
+		vTaskDelay(pdMS_TO_TICKS(200));
+	}
+}
+
+void task_consumer(void *arg) {
+	(void) arg;
+	uint32_t value = 0;
+	for (;;) {
+		xQueueReceive(q_data, &value, portMAX_DELAY);
+		uart_send_string("got= ");
+		uart_send_int((int32_t) value);
+		uart_send_string("\r\n");
 	}
 }
 
@@ -66,9 +109,14 @@ int main(void) {
 	USART2_CR1 |= (1U << 3);      // TE: передатчик
 	USART2_CR1 |= (1U << 13);     // UE: включить USART2
 
+	q_data = xQueueCreate(5, sizeof(uint32_t));
 
-	xTaskCreate(task_led , "led" , configMINIMAL_STACK_SIZE * 2 , NULL , 1 , NULL);
-	xTaskCreate(task_hello , "hello" , configMINIMAL_STACK_SIZE * 2 , NULL , 2 , NULL);
+	xTaskCreate(task_led, "led", configMINIMAL_STACK_SIZE * 2, NULL, 1, NULL);
+	xTaskCreate(task_producer, "producer", configMINIMAL_STACK_SIZE * 2, NULL,
+			2, NULL);
+	xTaskCreate(task_consumer, "consumer", configMINIMAL_STACK_SIZE * 2, NULL,
+			1, NULL);
 	vTaskStartScheduler();
-	while(1) {}
+	while (1) {
+	}
 }
