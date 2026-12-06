@@ -43,7 +43,8 @@ void task_hello(void *arg) {
 	(void) arg;
 	for (;;) {
 		uart_send_string("alive\r\n");
-		vTaskDelay(pdMS_TO_TICKS(1000));
+		for (volatile uint32_t d = 0; d < 2000000U; d++) {}for (volatile uint32_t d = 0; d < 2000000U; d++) {}
+		//vTaskDelay(pdMS_TO_TICKS(1000));
 	}
 }
 
